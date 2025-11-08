@@ -1,0 +1,419 @@
+<!--
+Project: Vintage 90s Happy Birthday (single-file, editable)
+File: index.html
+
+What this delivers:
+- Your original HTML/CSS layout (retro desktop + windows + gallery + cake + cassette player)
+- Added: a lightweight JavaScript music player that accepts local MP3 files or URLs
+- Added: a polaroid gallery that accepts local image uploads and drag & drop
+- Separation: music and gallery logic are modularized inside <script> sections and expose simple helper functions so you can replace sources easily
+- Ready for Vercel: this is a static site. Put this file at the repo root with an /assets folder (optional) and deploy.
+
+How to replace assets
+- To add songs: click the "Upload music" button and select one or more MP3 files. They will appear in the playlist.
+- To add photos: click "Add photo" and select image files, or drag-and-drop images onto the gallery area.
+- Prefer to keep assets in the repo? Create /assets/music and /assets/images, commit files and update the default arrays near the top of the script.
+
+Quick local test:
+- Save this file as index.html in a folder. (Optional) create assets/music and assets/images and put sample files.
+- Run a local server: python -m http.server 8000  then open http://localhost:8000
+
+Vercel deploy (short):
+1. Init git repo, commit index.html and any assets.
+2. Push to GitHub, GitLab or Bitbucket.
+3. Import repository in Vercel (New Project > Import Git Repository). No build command required for static HTML. Set Output Directory to root.
+4. Deploy. Vercel serves static files automatically.
+
+Notes:
+- This file is intentionally standalone and uses safe, modern browser APIs only.
+- Replace the placeholder text or assets to personalize.
+-->
+
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Happy Birthday Rista - Vintage 90s</title>
+  <style>
+    /* Minimal resets kept from your original file, trimmed where needed for brevity */
+    :root{--accent:#ff69b4;--accent-2:#667eea}
+    html,body{height:100%;margin:0;font-family:'Courier New',monospace;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);color:#fff}
+    .desktop{position:relative;padding:60px 20px 60px 20px;display:grid;grid-template-columns:repeat(6,120px);grid-auto-rows:120px;gap:15px;align-content:start}
+    .top-bar{position:fixed;top:0;left:0;right:0;height:50px;background:linear-gradient(180deg,#1a1a2e,#16213e);display:flex;align-items:center;justify-content:space-between;padding:0 20px;z-index:999}
+    .top-bar-title{color:#ffd700;font-weight:bold}
+    .taskbar{position:fixed;bottom:0;left:0;right:0;height:36px;background:#c0c0c0;display:flex;align-items:center;padding:0 8px;z-index:1000}
+    .start-button{background:#c0c0c0;padding:4px 8px;border:2px solid #fff;cursor:pointer}
+
+    /* icon */
+    .icon{width:100px;text-align:center;cursor:pointer;padding:8px;border-radius:6px}
+    .icon:hover{transform:scale(1.03)}
+
+    /* window */
+    .window{position:fixed;background:#c0c0c0;border:2px solid;display:none;z-index:1001;min-width:320px}
+    .window.active{display:block}
+    .window-header{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;padding:6px;display:flex;justify-content:space-between}
+    .window-content{padding:12px;background:#fff;color:#000;max-height:60vh;overflow:auto}
+
+    /* music player */
+    .music-player{width:420px;padding:14px;border-radius:8px;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff}
+    .player-controls{display:flex;gap:8px;align-items:center}
+    .player-button{padding:8px 12px;border:2px solid #fff;background:#c0c0c0;color:#000;cursor:pointer}
+    .song-list{margin-top:10px;background:rgba(255,255,255,0.06);padding:8px;border-radius:6px}
+    .song-item{padding:6px;border-radius:4px;cursor:pointer}
+    .song-item.active{background:rgba(255,255,255,0.12);font-weight:bold}
+
+    /* gallery */
+    .polaroid-gallery{grid-column: span 3;grid-row: span 4;padding:12px;background:linear-gradient(135deg,#111 0%,#222 100%);border-radius:8px;min-height:360px}
+    .polaroid{background:#fff;padding:12px;border-radius:6px;display:flex;flex-direction:column;align-items:center;color:#333}
+    .polaroid img{width:100%;height:260px;object-fit:cover;border-radius:4px}
+    .gallery-controls{display:flex;gap:6px;margin-top:10px}
+
+    /* cake / candles */
+    .cake-container{grid-column:4 / span 3;grid-row:span 4;padding:20px;border-radius:8px;min-height:360px;background:linear-gradient(135deg,#1a1a2e,#16213e)}
+    .cake{font-size:100px;text-align:center}
+    .candles{display:flex;gap:8px;justify-content:center}
+    .blow-button{margin-top:12px;padding:12px 20px;border-radius:6px;border:none;cursor:pointer}
+
+    /* small helpers */
+    .muted{opacity:0.5}
+    input[type=file]{display:none}
+    .uploader{background:rgba(255,255,255,0.06);padding:8px;border-radius:6px;cursor:pointer}
+
+    @media(max-width:900px){.desktop{grid-template-columns:repeat(2,1fr)}.music-player{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="top-bar-title">Happy Birthday • Vintage 90s</div>
+    <div class="top-bar-info">Rista's Party Page</div>
+  </div>
+
+  <div class="desktop" id="desktop">
+    <!-- Icons -->
+    <div class="icon" id="open-music" title="Open Music Player">🎵<div>Music</div></div>
+    <div class="icon" id="open-gallery" title="Open Gallery">📸<div>Gallery</div></div>
+    <div class="icon" id="open-wishlist" title="Wishlist">⭐<div>Wishlist</div></div>
+
+    <!-- Polaroid gallery (desktop widget) -->
+    <div class="polaroid-gallery" id="gallery-widget">
+      <div style="display:flex;flex-direction:column;gap:8px;width:100%">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="color:#ffd700;font-weight:bold">Polaroid Gallery</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="uploader" for="imageInput">Add photo</label>
+            <input id="imageInput" type="file" accept="image/*" multiple>
+          </div>
+        </div>
+
+        <div id="polaroidArea" style="display:flex;justify-content:center;align-items:center;flex-direction:column;gap:8px;">
+          <div class="polaroid" id="polaroid0" style="max-width:420px">
+            <div style="width:100%;height:260px;background:linear-gradient(135deg,#667eea,#764ba2);display:flex;align-items:center;justify-content:center;font-size:48px;color:#fff">📷</div>
+            <div class="polaroid-caption">No photos yet. Click Add photo or drag images here.</div>
+          </div>
+          <div class="gallery-controls">
+            <button id="prevPhoto" class="player-button">◀ Prev</button>
+            <button id="nextPhoto" class="player-button">Next ▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Music player (desktop widget) -->
+    <div class="music-player" id="music-widget">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:bold">Retro Cassette Player</div>
+        <div>
+          <label class="uploader" for="musicInput">Upload music</label>
+          <input id="musicInput" type="file" accept="audio/*" multiple>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="player-controls">
+          <button id="playPause" class="player-button">Play</button>
+          <button id="stopBtn" class="player-button">Stop</button>
+          <div id="time" style="margin-left:8px">00:00 / 00:00</div>
+        </div>
+
+        <div class="song-list" id="songList"></div>
+      </div>
+    </div>
+
+    <!-- Cake / candles -->
+    <div class="cake-container" id="cakeBox">
+      <div style="text-align:center">
+        <div class="cake">🎂</div>
+        <div class="candles" id="candles">
+          <div class="candle" data-id="1">🕯️</div>
+          <div class="candle" data-id="2">🕯️</div>
+          <div class="candle" data-id="3">🕯️</div>
+        </div>
+        <button id="blowBtn" class="blow-button" style="background:linear-gradient(135deg,#ff69b4,#ff1493);color:#fff">Blow Candles</button>
+        <div id="wishMessage" class="wish-message" style="display:none;background:rgba(255,255,255,0.06);padding:10px;border-radius:6px;margin-top:12px;color:#98fb98">
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden windows (opened via icons) -->
+    <div class="window" id="musicWindow" style="left:50px;top:80px;min-width:420px">
+      <div class="window-header"><div class="window-title">Music Player</div><div class="window-controls"><button class="window-button" data-close="musicWindow">X</button></div></div>
+      <div class="window-content">
+        <p style="margin-top:0">Use the Upload music button to add MP3s. You can also paste an MP3 URL in the box below.</p>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="musicUrl" placeholder="Paste audio URL (http(s)...)" style="flex:1;padding:8px;border-radius:6px;border:1px solid #ccc">
+          <button id="addUrlBtn" class="player-button">Add</button>
+        </div>
+        <hr>
+        <div id="windowSongList"></div>
+      </div>
+    </div>
+
+    <div class="window" id="galleryWindow" style="left:100px;top:120px;min-width:520px">
+      <div class="window-header"><div class="window-title">Gallery</div><div class="window-controls"><button class="window-button" data-close="galleryWindow">X</button></div></div>
+      <div class="window-content">
+        <p style="margin-top:0">Drag images to this window or use Add photo.</p>
+        <div id="windowGallery" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </div>
+    </div>
+
+    <div class="window" id="wishlistWindow" style="left:200px;top:160px;min-width:420px">
+      <div class="window-header"><div class="window-title">Wishlist</div><div class="window-controls"><button class="window-button" data-close="wishlistWindow">X</button></div></div>
+      <div class="window-content">
+        <h3>Wish List</h3>
+        <ol>
+          <li>Pelukan hangat</li>
+          <li>Kartu ucapan dengan pesan lucu</li>
+          <li>Sebuah playlist kenangan</li>
+        </ol>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="taskbar">
+    <button class="start-button" id="startBtn">Start</button>
+    <div style="flex:1"></div>
+    <div class="time-display" id="timeDisplay"></div>
+  </div>
+
+  <script>
+    /* ==========================
+       Lightweight music manager
+       - supports uploaded files and URL entries
+       - keeps playlist array; you can also populate from /assets/music/*.mp3
+       ========================== */
+    (function(){
+      const audio = new Audio();
+      audio.preload = 'metadata';
+      const playPause = document.getElementById('playPause');
+      const stopBtn = document.getElementById('stopBtn');
+      const timeDisplay = document.getElementById('time');
+      const songListEl = document.getElementById('songList');
+      const windowSongList = document.getElementById('windowSongList');
+      const musicInput = document.getElementById('musicInput');
+      const addUrlBtn = document.getElementById('addUrlBtn');
+      const musicUrl = document.getElementById('musicUrl');
+
+      // default playlist (if you keep /assets in repo, update these paths)
+      const playlist = [];
+      let currentIndex = -1;
+
+      function formatTime(s){
+        if (!s || isNaN(s)) return '00:00';
+        const m = Math.floor(s/60).toString().padStart(2,'0');
+        const sec = Math.floor(s%60).toString().padStart(2,'0');
+        return m + ':' + sec;
+      }
+
+      function renderList(){
+        songListEl.innerHTML = '';
+        windowSongList.innerHTML = '';
+        playlist.forEach((item,i)=>{
+          const node = document.createElement('div');
+          node.className = 'song-item' + (i===currentIndex? ' active':'');
+          node.textContent = item.title || ('Track ' + (i+1));
+          node.onclick = ()=>{ playIndex(i); }
+          songListEl.appendChild(node);
+
+          const row = node.cloneNode(true);
+          row.onclick = node.onclick;
+          windowSongList.appendChild(row);
+        });
+      }
+
+      function playIndex(i){
+        if (i<0 || i>=playlist.length) return;
+        currentIndex = i;
+        audio.src = playlist[i].url;
+        audio.play();
+        updatePlayUI();
+        renderList();
+      }
+
+      function updatePlayUI(){
+        playPause.textContent = audio.paused? 'Play' : 'Pause';
+      }
+
+      playPause.onclick = ()=>{
+        if (!audio.src){ if (playlist.length) return playIndex(0); else return }
+        if (audio.paused) audio.play(); else audio.pause();
+        updatePlayUI();
+      }
+
+      stopBtn.onclick = ()=>{ audio.pause(); audio.currentTime = 0; updatePlayUI(); }
+
+      audio.ontimeupdate = ()=>{
+        timeDisplay.textContent = formatTime(audio.currentTime) + ' / ' + formatTime(audio.duration);
+      }
+      audio.onplay = updatePlayUI;
+      audio.onpause = updatePlayUI;
+      audio.onended = ()=>{
+        // auto next
+        if (currentIndex+1 < playlist.length) playIndex(currentIndex+1);
+        else { audio.currentTime = 0; updatePlayUI(); }
+      }
+
+      musicInput.addEventListener('change', (e)=>{
+        const files = Array.from(e.target.files);
+        files.forEach(f=>{
+          const url = URL.createObjectURL(f);
+          playlist.push({url, title: f.name});
+        });
+        renderList();
+        if (currentIndex === -1) playIndex(0);
+      });
+
+      addUrlBtn.addEventListener('click', ()=>{
+        const v = musicUrl.value.trim(); if(!v) return;
+        playlist.push({url: v, title: v.split('/').pop()});
+        musicUrl.value = '';
+        renderList();
+        if (currentIndex === -1) playIndex(0);
+      });
+
+      // expose for debug/customization
+      window.__retroMusic = { playlist, playIndex };
+      renderList();
+    })();
+
+    /* ==========================
+       Gallery manager - supports file uploads and drag/drop
+       - keeps images array; renders main polaroid and window gallery
+       ========================== */
+    (function(){
+      const imageInput = document.getElementById('imageInput');
+      const polaroidArea = document.getElementById('polaroidArea');
+      const windowGallery = document.getElementById('windowGallery');
+      const polaroidTemplate = document.getElementById('polaroid0');
+      const prevPhoto = document.getElementById('prevPhoto');
+      const nextPhoto = document.getElementById('nextPhoto');
+
+      const images = []; // {url, name}
+      let current = 0;
+
+      function renderMain(){
+        const main = polaroidTemplate;
+        if (!images.length){
+          main.querySelector('.polaroid-image')?.remove?.();
+          main.querySelector('.polaroid-caption').textContent = 'No photos yet. Click Add photo or drag images here.';
+          return;
+        }
+        // ensure image container
+        let imgWrap = main.querySelector('.polaroid-image');
+        if (!imgWrap){
+          imgWrap = document.createElement('div'); imgWrap.className='polaroid-image'; imgWrap.style.width='100%'; imgWrap.style.height='260px'; imgWrap.style.position='relative'; imgWrap.style.overflow='hidden'; main.insertBefore(imgWrap, main.firstChild);
+        }
+        imgWrap.innerHTML = '';
+        const img = document.createElement('img'); img.src = images[current].url; img.alt = images[current].name || '';
+        imgWrap.appendChild(img);
+        main.querySelector('.polaroid-caption').textContent = images[current].name || ('Photo ' + (current+1));
+      }
+
+      function renderWindowGallery(){
+        windowGallery.innerHTML = '';
+        images.forEach((it,i)=>{
+          const d = document.createElement('div'); d.style.width='160px'; d.style.borderRadius='6px'; d.style.overflow='hidden'; d.style.background='#fff'; d.style.cursor='pointer';
+          const img = document.createElement('img'); img.src = it.url; img.style.width='100%'; img.style.height='100px'; img.style.objectFit='cover';
+          d.appendChild(img);
+          d.onclick = ()=>{ current = i; renderMain(); }
+          windowGallery.appendChild(d);
+        });
+      }
+
+      imageInput.addEventListener('change', (e)=>{
+        const files = Array.from(e.target.files);
+        files.forEach(f=>{
+          const url = URL.createObjectURL(f);
+          images.push({url, name: f.name});
+        });
+        renderMain(); renderWindowGallery();
+      });
+
+      // drag and drop on window
+      const galleryWindow = document.getElementById('galleryWindow');
+      galleryWindow.addEventListener('dragover', (e)=>{ e.preventDefault(); galleryWindow.style.outline='2px dashed #667eea'; });
+      galleryWindow.addEventListener('dragleave', ()=>{ galleryWindow.style.outline='none'; });
+      galleryWindow.addEventListener('drop', (e)=>{
+        e.preventDefault(); galleryWindow.style.outline='none';
+        const files = Array.from(e.dataTransfer.files).filter(f=>f.type.startsWith('image/'));
+        files.forEach(f=>{ images.push({url: URL.createObjectURL(f), name: f.name}); });
+        renderMain(); renderWindowGallery();
+      });
+
+      prevPhoto.onclick = ()=>{ if(!images.length) return; current = (current - 1 + images.length) % images.length; renderMain(); }
+      nextPhoto.onclick = ()=>{ if(!images.length) return; current = (current + 1) % images.length; renderMain(); }
+
+      window.__retroGallery = { images };
+    })();
+
+    /* ==========================
+       Simple window open/close and time display
+       ========================== */
+    (function(){
+      function openWin(id){ document.getElementById(id).classList.add('active'); }
+      function closeWin(id){ document.getElementById(id).classList.remove('active'); }
+      document.getElementById('open-music').onclick = ()=> openWin('musicWindow');
+      document.getElementById('open-gallery').onclick = ()=> openWin('galleryWindow');
+      document.getElementById('open-wishlist').onclick = ()=> openWin('wishlistWindow');
+      Array.from(document.querySelectorAll('[data-close]')).forEach(b=>{ b.onclick = ()=> closeWin(b.dataset.close); });
+
+      // time
+      const td = document.getElementById('timeDisplay');
+      function updateTime(){ const d = new Date(); td.textContent = d.toLocaleTimeString(); }
+      updateTime(); setInterval(updateTime,1000);
+
+      // start menu (simple)
+      document.getElementById('startBtn').onclick = ()=>{
+        alert('This is a static demo. Use icons to open panels.');
+      }
+    })();
+
+    /* ==========================
+       Candles: blow action and wish message
+       ========================== */
+    (function(){
+      const blowBtn = document.getElementById('blowBtn');
+      const candles = Array.from(document.querySelectorAll('.candle'));
+      const wishBox = document.getElementById('wishMessage');
+      blowBtn.onclick = ()=>{
+        candles.forEach(c=> c.classList.add('blown'));
+        wishBox.textContent = "Semoga hari ulang tahunmu penuh tawa, cinta, dan kenangan indah.";
+        wishBox.style.display = 'block';
+        // small confetti effect
+        for(let i=0;i<18;i++){
+          const conf = document.createElement('div'); conf.className='party-confetti'; conf.style.left = (10+Math.random()*80)+'%'; conf.style.top = '-10px'; conf.style.width='10px'; conf.style.height='10px'; conf.style.background = ['#ff69b4','#ffd700','#98fb98','#667eea'][Math.floor(Math.random()*4)]; conf.style.position='absolute'; conf.style.borderRadius='3px';
+          document.getElementById('cakeBox').appendChild(conf);
+          (function(node){ setTimeout(()=> node.remove(), 3500); })(conf);
+        }
+      }
+    })();
+
+    /* ==========================
+       Helpful: allow editing default playlist and images via window object
+       - Use from dev console: window.__retroMusic.playlist.push({url:'/assets/music/song.mp3',title:'My Song'})
+       - Then call window.__retroMusic.playIndex(index)
+       ========================== */
+  </script>
+</body>
+</html>
